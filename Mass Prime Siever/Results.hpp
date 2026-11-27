@@ -69,10 +69,17 @@ inline boost::json::value json_uint(uint64_t value) {
     return boost::json::value(static_cast<std::int64_t>(value));
 }
 
-inline void append_results_json(const WorkItem& item, const std::vector<std::vector<uint64_t>>& candidates) {
+inline void append_results_json(const WorkItem& item, const std::vector<std::vector<uint64_t>>& candidates,
+                                const std::string& program = std::string(), const std::string& computer = std::string(),
+                                const std::string& user = std::string()) {
     boost::json::object entry;
     const auto now = boost::posix_time::second_clock::universal_time();
     entry["Timestamp"] = format_utc_timestamp(now);
+    // 14.1: who ran it (User= in prime.ini, ANONYMOUS if not set), which siever, and which machine
+    // (a GPU's UUID, or the host name for CPU-only runs)
+    if (!user.empty()) entry["user"] = user;
+    if (!program.empty()) entry["program"] = program;
+    if (!computer.empty()) entry["computer"] = computer;
     entry["b"] = json_int(item.b);
     entry["c"] = json_int(item.c);
     entry["P0"] = json_int(item.P0_original);

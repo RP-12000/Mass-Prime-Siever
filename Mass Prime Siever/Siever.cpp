@@ -72,6 +72,20 @@ extern "C" void posix_shutdown_handler(int)
 }
 #endif
 
+static const char* kProgram = "Mass Prime Siever 14.1";
+
+// 14.1: the computer name written to results.json: the GPU's UUID when a GPU sieves, else the host name.
+static std::string computer_name(siever::GpuSiever* gpu) {
+    if (gpu != nullptr && !gpu->uuid().empty()) return gpu->uuid();
+#ifdef _WIN32
+    return siever::get_env("COMPUTERNAME");
+#else
+    char host[256] = {};
+    if (gethostname(host, sizeof(host) - 1) == 0) return host;
+    return {};
+#endif
+}
+
 int main() {
 
     using namespace siever;
@@ -94,7 +108,7 @@ int main() {
         g_program_start = Clock::now();
         g_start_valid.store(true);
 
-        log_info("Mass Prime Siever 14.0 starting (November 18, 2026)");
+        log_info(std::string(kProgram) + " starting (November 26, 2026)");
 
         Logger::instance().init("siever.log");
 
@@ -110,6 +124,7 @@ int main() {
         std::vector<WorkItem> work_items = load_worktodo("worktodo.txt");
 
         log_info("Loaded " + std::to_string(work_items.size()) + " work item(s)");
+        log_info("User: " + config.user);
         log_info("CPU_count=" + std::to_string(config.cpu_count) +
                  " MemoryAllowed=" + std::to_string(config.memory_allowed_mb) + " MB");
 
@@ -118,6 +133,7 @@ int main() {
         if (config.use_gpu != 0 && gpu.init(config.gpu_device, config.gpu_backend)) {
             gpu_ptr = &gpu;
             gpu.set_classes(config.gpu_classes != 0);
+            log_info("Computer: " + computer_name(gpu_ptr));
             log_info("GPU_threads=" + std::to_string(config.gpu_threads) +
                      (config.gpu_sieve != 0 ? ", GPU_sieve=1 (primes generated on the GPU)" : ", GPU_sieve=0") +
                      ", GPU_classes=" + std::to_string(config.gpu_classes) +
@@ -171,7 +187,7 @@ int main() {
 
             std::vector<std::vector<uint64_t>> candidates;
             apply_relations(item, relations, candidates);
-            append_results_json(item, candidates);
+            append_results_json(item, candidates, kProgram, computer_name(gpu_ptr), config.user);
 
             const double item_elapsed =
                 std::chrono::duration<double>(Clock::now() - g_program_start).count();

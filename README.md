@@ -4,8 +4,16 @@ A sieve for exponential sequences `b^n + c` (for example `10^n + 111`, `10^n + 9
 For every prime `p` in `[P0, P1)` it finds all `n` in `[N0, N1)` with `p | b^n + c`, using a
 baby-step giant-step discrete log, and writes the surviving `n` (PRP candidates) to `results.json`.
 
-Current version: **14.0** (successor of 13.0, via the intermediate 13.1 = GPU sieve only; same file
-formats, see `relations.p` below).
+Current version: **14.1** (successor of 14.0; same file formats, see `relations.p` below).
+
+## What's new in 14.1
+
+- The GPU's UUID is read at start (CUDA: `cuDeviceGetUuid`, the same `GPU-...` string that
+  `nvidia-smi -L` prints; OpenCL: `cl_khr_device_uuid`, else the PCI address from
+  `cl_khr_pci_bus_info` or the NVIDIA/AMD attribute queries). It is printed on the `GPU enabled`
+  line and in a `Computer:` line, and every `results.json` entry now carries `program`
+  (`Mass Prime Siever 14.1`) and `computer` (the GPU UUID, or the host name for CPU-only runs), so a
+  Kaggle or Colab session is named by its GPU.
 
 ## What's new in 14.0
 

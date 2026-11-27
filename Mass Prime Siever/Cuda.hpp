@@ -58,6 +58,7 @@ struct Api {
     CUresult(SIEVER_CUDAAPI* cuDeviceGetCount)(int*) = nullptr;
     CUresult(SIEVER_CUDAAPI* cuDeviceGet)(CUdevice*, int) = nullptr;
     CUresult(SIEVER_CUDAAPI* cuDeviceGetName)(char*, int, CUdevice) = nullptr;
+    CUresult(SIEVER_CUDAAPI* cuDeviceGetUuid)(unsigned char*, CUdevice) = nullptr;  // 14.1, optional (CUuuid = 16 bytes)
     CUresult(SIEVER_CUDAAPI* cuDeviceGetAttribute)(int*, int, CUdevice) = nullptr;
     CUresult(SIEVER_CUDAAPI* cuDeviceTotalMem)(size_t*, CUdevice) = nullptr;
     CUresult(SIEVER_CUDAAPI* cuCtxCreate)(CUcontext*, unsigned int, CUdevice) = nullptr;
@@ -132,6 +133,7 @@ inline std::string load(Api& api) {
               bind(cuda, api.cuMemcpyHtoD, "cuMemcpyHtoD_v2") && bind(cuda, api.cuMemcpyDtoH, "cuMemcpyDtoH_v2") &&
               bind(cuda, api.cuMemsetD32, "cuMemsetD32_v2") && bind(cuda, api.cuLaunchKernel, "cuLaunchKernel");
     if (!ok) return "CUDA driver is missing required functions";
+    if (!bind(cuda, api.cuDeviceGetUuid, "cuDeviceGetUuid_v2")) bind(cuda, api.cuDeviceGetUuid, "cuDeviceGetUuid");
 
     const std::string env = get_env("SIEVER_NVRTC");
 #ifdef _WIN32
@@ -205,6 +207,9 @@ public:
         if (api_.cuDeviceGet(&dev_, device_index) != 0) return fail("cuDeviceGet failed");
         char name[256] = {};
         api_.cuDeviceGetName(name, sizeof(name), dev_);
+        // 14.1: the GPU's UUID, the same GPU-... string nvidia-smi -L prints; used as the computer name
+        unsigned char uuid[16] = {};
+        if (api_.cuDeviceGetUuid != nullptr && api_.cuDeviceGetUuid(uuid, dev_) == 0) uuid_ = format_gpu_uuid(uuid);
         int major = 0, minor = 0, shared = 0;
         api_.cuDeviceGetAttribute(&major, cudadyn::kAttrCcMajor, dev_);
         api_.cuDeviceGetAttribute(&minor, cudadyn::kAttrCcMinor, dev_);
@@ -249,7 +254,8 @@ public:
         }
         int nv_major = 0, nv_minor = 0;
         api_.nvrtcVersion(&nv_major, &nv_minor);
-        log_info(std::string("GPU enabled (CUDA): ") + name + ", compute " + std::to_string(major) + "." +
+        log_info(std::string("GPU enabled (CUDA): ") + name + (uuid_.empty() ? std::string() : " (" + uuid_ + ")") +
+                 ", compute " + std::to_string(major) + "." +
                  std::to_string(minor) + ", " + std::to_string(total >> 20) + " MB, NVRTC " +
                  std::to_string(nv_major) + "." + std::to_string(nv_minor));
         ok_ = true;
@@ -257,6 +263,7 @@ public:
     }
 
     bool ok() const { return ok_; }
+    const std::string& uuid() const { return uuid_; }
 
     // Same contract as the OpenCL filter: indices of primes that may divide an in-class candidate
     // are appended to `todo`. Returns false if the GPU cannot handle this work item (the caller then
@@ -449,6 +456,7 @@ private:
     cudadyn::CUfunction k_psieve_ = nullptr, k_prepsv_ = nullptr, k_collect_ = nullptr;
     cudadyn::CUdeviceptr d_sp_ = 0, d_surv_ = 0, d_sflags_ = 0, d_sent_ = 0, d_out_ = 0, d_cnt3_ = 0;
     bool sv_ready_ = false, sv_broken_ = false;
+    std::string uuid_;
     cudadyn::CUfunction k_prepsvq_ = nullptr, k_wq_ = nullptr;
 public:
     bool use_classes_ = true;

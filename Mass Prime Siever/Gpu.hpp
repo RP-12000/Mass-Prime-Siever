@@ -15,6 +15,7 @@
 #include "Types.hpp"
 
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <string>
@@ -653,6 +654,50 @@ KERNEL void bsgs_wq(GLOBAL const u64* ent, GLOBAL uchar* flags, const u32 tbits
 
 class OpenClSiever {
 public:
+    // 14.1: a stable id for the device: the cl_khr_device_uuid UUID (GPU-... like nvidia-smi), otherwise
+    // its PCI address from cl_khr_pci_bus_info, cl_nv_device_attribute_query or cl_amd_device_attribute_query.
+    static std::string device_uuid(cl_device_id dev) {
+        size_t len = 0;
+        clGetDeviceInfo(dev, CL_DEVICE_EXTENSIONS, 0, nullptr, &len);
+        std::string ext(len, '\0');
+        if (len > 0) clGetDeviceInfo(dev, CL_DEVICE_EXTENSIONS, len, ext.data(), nullptr);
+        auto has = [&](const char* e) { return ext.find(e) != std::string::npos; };
+        if (has("cl_khr_device_uuid")) {
+            unsigned char uuid[16] = {};
+            if (clGetDeviceInfo(dev, 0x106A /* CL_DEVICE_UUID_KHR */, sizeof(uuid), uuid, nullptr) == CL_SUCCESS) {
+                bool zero = true;
+                for (unsigned char x : uuid) zero = zero && x == 0;
+                if (!zero) return format_gpu_uuid(uuid);
+            }
+        }
+        char buf[64] = {};
+        if (has("cl_khr_pci_bus_info")) {
+            cl_uint info[4] = {};  // domain, bus, device, function
+            if (clGetDeviceInfo(dev, 0x410F /* CL_DEVICE_PCI_BUS_INFO_KHR */, sizeof(info), info, nullptr) == CL_SUCCESS) {
+                std::snprintf(buf, sizeof(buf), "PCI-%04x:%02x:%02x.%x", info[0], info[1], info[2], info[3]);
+                return buf;
+            }
+        }
+        if (has("cl_nv_device_attribute_query")) {
+            cl_uint bus = 0, slot = 0;
+            if (clGetDeviceInfo(dev, 0x4008 /* CL_DEVICE_PCI_BUS_ID_NV */, sizeof(bus), &bus, nullptr) == CL_SUCCESS &&
+                clGetDeviceInfo(dev, 0x4009 /* CL_DEVICE_PCI_SLOT_ID_NV */, sizeof(slot), &slot, nullptr) == CL_SUCCESS) {
+                std::snprintf(buf, sizeof(buf), "PCI-%02x:%02x.%x", bus, slot >> 3, slot & 7);
+                return buf;
+            }
+        }
+        if (has("cl_amd_device_attribute_query")) {
+            struct { cl_uint type; unsigned char unused[17]; unsigned char bus, device, function; } topo = {};
+            if (clGetDeviceInfo(dev, 0x4037 /* CL_DEVICE_TOPOLOGY_AMD */, sizeof(topo), &topo, nullptr) == CL_SUCCESS &&
+                topo.type == 1 /* PCIE */) {
+                std::snprintf(buf, sizeof(buf), "PCI-%02x:%02x.%x", topo.bus, topo.device, topo.function);
+                return buf;
+            }
+        }
+        return {};
+    }
+    const std::string& uuid() const { return uuid_; }
+
     bool init(int device_index) {
         cl_uint np = 0;
         if (clGetPlatformIDs(0, nullptr, &np) != CL_SUCCESS || np == 0) return fail("no OpenCL platform");
@@ -675,6 +720,7 @@ public:
         dev_ = devs[device_index];
         char name[256] = {};
         clGetDeviceInfo(dev_, CL_DEVICE_NAME, sizeof(name), name, nullptr);
+        uuid_ = device_uuid(dev_);
         cl_ulong gmem = 0, maxalloc = 0;
         clGetDeviceInfo(dev_, CL_DEVICE_GLOBAL_MEM_SIZE, sizeof(gmem), &gmem, nullptr);
         clGetDeviceInfo(dev_, CL_DEVICE_MAX_MEM_ALLOC_SIZE, sizeof(maxalloc), &maxalloc, nullptr);
@@ -714,7 +760,8 @@ public:
         cl_ulong lmem = 0;
         clGetDeviceInfo(dev_, CL_DEVICE_LOCAL_MEM_SIZE, sizeof(lmem), &lmem, nullptr);
         local_mem_ = lmem;
-        log_info(std::string("GPU enabled (OpenCL): ") + name + ", global mem " + std::to_string(gmem >> 20) +
+        log_info(std::string("GPU enabled (OpenCL): ") + name + (uuid_.empty() ? std::string() : " (" + uuid_ + ")") +
+                 ", global mem " + std::to_string(gmem >> 20) +
                  " MB, max alloc " + std::to_string(maxalloc >> 20) + " MB");
         ok_ = true;
         return true;
@@ -1031,6 +1078,7 @@ private:
     cl_mem d_scnt_ = nullptr, d_ecnt_ = nullptr, d_ocnt_ = nullptr;
     bool sv_ready_ = false, sv_broken_ = false;
     cl_kernel k_prepsvq_ = nullptr, k_wq_ = nullptr;
+    std::string uuid_;
 public:
     bool use_classes_ = true;
 };
@@ -1061,6 +1109,8 @@ public:
     }
     // 14.0: prime generation + filter on the GPU (see OpenClSiever::sieve_filter).
     void set_classes(bool on) { cuda_.use_classes_ = on; opencl_.use_classes_ = on; }
+    // 14.1: the GPU's UUID (or PCI address); empty when the driver does not report one
+    const std::string& uuid() const { return use_cuda_ ? cuda_.uuid() : opencl_.uuid(); }
     bool sieve_filter(uint64_t lo, uint64_t hi, const WorkItem& item, std::vector<uint64_t>& flagged) {
         std::lock_guard<std::mutex> lock(mutex_);
         return use_cuda_ ? cuda_.sieve_filter(lo, hi, item, flagged) : opencl_.sieve_filter(lo, hi, item, flagged);

@@ -132,6 +132,8 @@ def main():
     ap.add_argument("--gpus", type=int, default=None, help="number of GPU workers (default: all)")
     ap.add_argument("--cpu-threads", type=int, default=None,
                     help="CPU threads per worker (default: spread the free cores over the workers)")
+    ap.add_argument("--user", default="",
+                    help="your name for the results (results.json \"user\"; empty = ANONYMOUS)")
     ap.add_argument("--gpu-sieve", type=int, default=1, choices=[0, 1],
                     help="1 = generate the primes on the GPU too and stop rather than fall back to CPU "
                          "sieving (GPU_strict); the CPU stays nearly idle")
@@ -144,6 +146,7 @@ def main():
     ap.add_argument("--state", default="/kaggle/working/siever_state")
     ap.add_argument("--input", default="/kaggle/input")
     args = ap.parse_args()
+    user = " ".join(args.user.split()) or "ANONYMOUS"   # one line, no stray spaces
 
     if not os.path.exists(BINARY):
         subprocess.run(["bash", os.path.join(ROOT, "kaggle", "setup.sh")], check=True)
@@ -172,8 +175,9 @@ def main():
                 f.write(line + "\n")
             with open(os.path.join(d, "prime.ini"), "w") as f:
                 f.write(f"CPU_count={cpu}\nMemoryAllowed=64\nUseGPU=1\nGPU_device={i}\nGPU_backend={args.backend}\n"
-                        f"GPU_threads={args.gpu_threads}\nGPU_sieve={args.gpu_sieve}\nGPU_strict={args.gpu_sieve}\n")
-            print(f"gpu{i}: {line}  (CPU_count={cpu})")
+                        f"GPU_threads={args.gpu_threads}\nGPU_sieve={args.gpu_sieve}\nGPU_strict={args.gpu_sieve}\n"
+                        f"User={user}\n")
+            print(f"gpu{i}: {line}  (CPU_count={cpu}, User={user})")
         slots = sorted(d for d in os.listdir(args.state) if d.startswith("gpu"))
     else:
         if not restored:
@@ -188,7 +192,7 @@ def main():
             ini = os.path.join(args.state, slot, "prime.ini")
             if os.path.exists(ini) and not os.path.exists(os.path.join(args.state, slot, "results.json")):
                 update_ini(ini, {"CPU_count": cpu, "GPU_threads": args.gpu_threads, "GPU_sieve": args.gpu_sieve,
-                                 "GPU_strict": args.gpu_sieve})
+                                 "GPU_strict": args.gpu_sieve, "User": user})
                 print(f"{slot}: CPU_count={cpu}, GPU_threads={args.gpu_threads}, GPU_sieve={args.gpu_sieve}")
 
     env = dict(os.environ)

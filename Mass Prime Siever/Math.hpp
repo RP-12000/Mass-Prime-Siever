@@ -357,6 +357,18 @@ inline uint32_t gpu_sieve_nsmall() {
     return static_cast<uint32_t>(std::lower_bound(p.begin(), p.end(), 1024u) - p.begin());
 }
 
+// 14.1: 16 UUID bytes as nvidia-smi -L prints them: GPU-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.
+inline std::string format_gpu_uuid(const unsigned char* bytes) {
+    static const char* hex = "0123456789abcdef";
+    std::string out = "GPU-";
+    for (int i = 0; i < 16; ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) out += '-';
+        out += hex[bytes[i] >> 4];
+        out += hex[bytes[i] & 15];
+    }
+    return out;
+}
+
 struct Relation {
     uint64_t p = 0;
     uint64_t M = 0;
